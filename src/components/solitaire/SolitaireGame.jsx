@@ -1,21 +1,21 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
 import confetti from 'canvas-confetti';
-import { Volume2, VolumeX, RotateCcw, Trophy, RefreshCw, Heart, Coffee } from 'lucide-react';
+import { Volume2, VolumeX, RotateCcw, Trophy, RefreshCw, Heart, Coffee, Share2, Copy, MessageCircle, Sparkles } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import {
   deal,
+  drawFromStock,
   canPlaceOnTableau,
   canPlaceOnFoundation,
   isWon,
-  SUIT_SYMBOLS,
   createGameSnapshot,
   restoreGameSnapshot,
 } from '@/lib/solitaire';
 import SolitaireCard from './SolitaireCard';
 import ThemeToggle from '@/components/ui/ThemeToggle';
 import LanguageSelector from '@/components/ui/LanguageSelector';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { useSoundEffects } from '@/hooks/useSoundEffects';
 
 /*const CARD_VARS = {
@@ -44,6 +44,12 @@ const CARD_VARS = {
   '--card-font': 'calc(var(--card-w) * 0.48)',
   '--card-font-lg': 'calc(var(--card-w) * 0.85)',
   '--card-radius': 'clamp(4px, 1.2vw, 10px)',
+};
+
+const DIFFICULTY_RULES = {
+  easy: { drawCount: 1, maxRedeals: null },
+  normal: { drawCount: 3, maxRedeals: null },
+  hard: { drawCount: 3, maxRedeals: 1 },
 };
 
 // Separación responsiva entre cartas
@@ -92,10 +98,14 @@ function EmptySlot({ onClick, children, className = '', ...rest }) {
 export default function SolitaireGame() {
   const { t } = useTranslation();
   const [game, setGame] = useState(() => deal());
+  const [difficulty, setDifficulty] = useState('easy');
+  const difficultyRules = DIFFICULTY_RULES[difficulty];
   const [selection, setSelection] = useState(null);
   const [moves, setMoves] = useState(0);
   const [seconds, setSeconds] = useState(0);
   const [won, setWon] = useState(false);
+  const [showVictoryModal, setShowVictoryModal] = useState(false);
+  const [shareStatus, setShareStatus] = useState('');
   const [history, setHistory] = useState([]);
   const timerRef = useRef(null);
 
@@ -130,6 +140,8 @@ export default function SolitaireGame() {
     setMoves(restored.moves);
     setSeconds(restored.seconds);
     setWon(restored.won);
+    setShowVictoryModal(restored.won);
+    setShareStatus('');
     setFlippingCard(null);
     setLandingCard(null);
     setDealingCards([]);
@@ -217,19 +229,67 @@ export default function SolitaireGame() {
   useEffect(() => {
     if (isWon(game)) {
       setWon(true);
+      setShowVictoryModal(true);
       playWinSound();
       triggerVictoryConfetti();
     }
   }, [game, playWinSound, triggerVictoryConfetti]);
 
-  const newGame = useCallback(() => {
+  const shareUrl = typeof window !== 'undefined' ? window.location.href : 'https://topsolitaire.online';
+  const shareMessage = t('game.shareMessage', { seconds, moves });
+  const shareText = `${shareMessage} ${shareUrl}`;
+
+  const copyShareResult = useCallback(async () => {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(shareText);
+      } else {
+        const textArea = document.createElement('textarea');
+        textArea.value = shareText;
+        textArea.setAttribute('readonly', '');
+        textArea.style.position = 'fixed';
+        textArea.style.opacity = '0';
+        document.body.appendChild(textArea);
+        textArea.select();
+        const copied = document.execCommand('copy');
+        document.body.removeChild(textArea);
+        if (!copied) throw new Error('Clipboard copy was rejected');
+      }
+      setShareStatus('copied');
+    } catch {
+      setShareStatus('shareError');
+    }
+  }, [shareText]);
+
+  const handleShare = useCallback(async () => {
+    setShareStatus('');
+    if (!navigator.share) {
+      await copyShareResult();
+      return;
+    }
+
+    try {
+      await navigator.share({
+        title: t('game.shareTitle'),
+        text: shareMessage,
+        url: shareUrl,
+      });
+    } catch (error) {
+      if (error.name !== 'AbortError') setShareStatus('shareError');
+    }
+  }, [copyShareResult, shareMessage, shareUrl, t]);
+
+  const newGame = useCallback((nextDifficulty = difficulty) => {
     const newGameState = deal();
+    setDifficulty(nextDifficulty);
     setHistory([]);
     setGame(newGameState);
     setSelection(null);
     setMoves(0);
     setSeconds(0);
     setWon(false);
+    setShowVictoryModal(false);
+    setShareStatus('');
     playDealSound();
 
     const allCards = [];
@@ -252,7 +312,7 @@ export default function SolitaireGame() {
     setTimeout(() => {
       setDealingCards([]);
     }, allCards.length * 80 + 600);
-  }, [playDealSound]);
+  }, [difficulty, playDealSound]);
 
   // Repartir también al montar el componente (primera carga de la página)
   useEffect(() => {
@@ -297,24 +357,22 @@ export default function SolitaireGame() {
 
   function handleStockClick() {
     if (won) return;
+    const { drawCount, maxRedeals } = DIFFICULTY_RULES[difficulty];
+    if (game.stock.length === 0 && game.waste.length === 0) return;
+    if (
+      game.stock.length === 0 &&
+      maxRedeals !== null &&
+      (game.redealsUsed ?? 0) >= maxRedeals
+    ) return;
+
     pushHistorySnapshot();
     setSelection(null);
-    setGame((g) => {
-      if (g.stock.length === 0) {
-        if (g.waste.length === 0) return g;
-        setFlippingCard('stock-reset');
-        setTimeout(() => setFlippingCard(null), 400);
-        const newStock = [...g.waste].reverse().map((c) => ({ ...c, faceUp: false }));
-        playFlipSound();
-        return { ...g, stock: newStock, waste: [] };
-      }
-      const newStock = [...g.stock];
-      const card = newStock.pop();
-      setFlippingCard(card.id);
-      setTimeout(() => setFlippingCard(null), 400);
-      playFlipSound();
-      return { ...g, stock: newStock, waste: [...g.waste, { ...card, faceUp: true }] };
-    });
+    const isRedeal = game.stock.length === 0;
+    const lastDrawnCard = game.stock[Math.max(0, game.stock.length - drawCount)];
+    setFlippingCard(isRedeal ? 'stock-reset' : lastDrawnCard.id);
+    setTimeout(() => setFlippingCard(null), 400);
+    setGame(drawFromStock(game, drawCount, maxRedeals));
+    playFlipSound();
   }
 
   // ============================================================
@@ -1075,6 +1133,13 @@ const isDealingCard = (colIndex, rowIndex) => {
     return suit === 'hearts' || suit === 'diamonds';
   };
 
+  const redealsRemaining = difficultyRules.maxRedeals === null
+    ? null
+    : Math.max(0, difficultyRules.maxRedeals - (game.redealsUsed ?? 0));
+  const stockCannotRedeal = game.stock.length === 0 &&
+    game.waste.length > 0 &&
+    redealsRemaining === 0;
+
   return (
     <div style={CARD_VARS} className="w-full">
 {/* ============================================================ */}
@@ -1094,6 +1159,24 @@ const isDealingCard = (colIndex, rowIndex) => {
 
         {/* Fila de botones: desktop derecha / móvil arriba */}
         <div className="flex flex-wrap items-center justify-end gap-2 order-1 sm:order-2">
+          <div className="flex min-h-[52px] flex-col justify-center rounded-xl bg-slate-700/80 px-3 py-1 text-white">
+            <label htmlFor="solitaire-difficulty" className="flex items-center gap-2 text-sm font-semibold">
+              <span>{t('game.difficulty')}</span>
+              <select
+                id="solitaire-difficulty"
+                value={difficulty}
+                onChange={(event) => newGame(event.target.value)}
+                className="max-w-[130px] rounded-md bg-slate-800 px-2 py-1 text-sm text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-300"
+              >
+                <option value="easy">{t('game.difficultyEasy')}</option>
+                <option value="normal">{t('game.difficultyNormal')}</option>
+                <option value="hard">{t('game.difficultyHard')}</option>
+              </select>
+            </label>
+            <span aria-live="polite" className="text-[10px] leading-4 text-slate-200">
+              {t(`game.difficultyHint.${difficulty}`, { count: redealsRemaining })}
+            </span>
+          </div>
 
           {/* ============================================================ */}
           {/* ☕ KO-FI - Donación internacional (EE.UU. / Europa / resto)   */}
@@ -1174,7 +1257,7 @@ className="relative inline-flex flex-col items-center justify-center rounded-2xl
           </button>
 
           <button
-            onClick={newGame}
+            onClick={() => newGame()}
             aria-label={t('game.ariaNewGame')}
             title={t('game.newGame')}
             className="inline-flex items-center justify-center rounded-2xl w-[52px] h-[52px] sm:w-auto sm:min-h-[64px] sm:px-6 gap-2 bg-gradient-to-r from-emerald-500 to-emerald-700 hover:from-emerald-400 hover:to-emerald-600 text-white font-bold text-base sm:text-lg transition-all duration-200 shadow-lg hover:shadow-xl transform hover:scale-[1.02]"
@@ -1201,7 +1284,12 @@ className="relative inline-flex flex-col items-center justify-center rounded-2xl
                 card={{ id: 'stock' }}
               />
             ) : (
-              <EmptySlot onClick={handleStockClick}>
+              <EmptySlot
+                onClick={handleStockClick}
+                aria-disabled={stockCannotRedeal}
+                title={stockCannotRedeal ? t('game.redealLimitReached') : undefined}
+                className={stockCannotRedeal ? 'cursor-not-allowed opacity-40' : ''}
+              >
                 <RotateCcw
                   className="opacity-70"
                   style={{ width: 'calc(var(--card-font) * 1.8)', height: 'calc(var(--card-font) * 1.8)' }}
@@ -1384,35 +1472,108 @@ className="relative inline-flex flex-col items-center justify-center rounded-2xl
           ))}
         </div>
 
-        <AnimatePresence>
-          {won && (
-            <motion.div
-              initial={{ opacity: 0, scale: 0.8 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.8 }}
-              transition={{ type: 'spring', damping: 20, stiffness: 300 }}
-              className="absolute inset-0 rounded-[1.25rem] bg-emerald-950/80 backdrop-blur-sm flex flex-col items-center justify-center text-center px-4 z-10"
-            >
-              <motion.h2
-                className="text-2xl sm:text-3xl font-bold text-white mb-2 flex items-center justify-center gap-3"
-                animate={{ scale: [1, 1.1, 1] }}
-                transition={{ repeat: Infinity, duration: 1.5 }}
-              >
-<Trophy className="w-8 h-8 text-amber-300" aria-hidden="true" />
-                {t('game.youWon')}
-              </motion.h2>
-              <p className="text-emerald-100 mb-1">{t('game.solvedIn', { moves })}</p>
-              <p className="text-emerald-100 mb-4">{t('game.timeLabel', { time: formatTime(seconds) })}</p>
-              <button
-                onClick={newGame}
-                className="px-5 py-2.5 rounded-lg bg-white text-emerald-900 font-semibold hover:bg-emerald-50 transition-colors"
-              >
-                {t('game.playAgain')}
-              </button>
-            </motion.div>
-          )}
-        </AnimatePresence>
       </div>
+
+      <Dialog open={showVictoryModal} onOpenChange={setShowVictoryModal}>
+        <DialogContent
+          overlayClassName="bg-slate-950/80 backdrop-blur-sm"
+          closeLabel={t('game.close')}
+          className="w-[calc(100%-2rem)] max-w-md overflow-hidden rounded-3xl border-0 bg-transparent p-0 shadow-2xl"
+        >
+          <div className="relative overflow-hidden rounded-3xl border border-emerald-200/30 bg-gradient-to-br from-emerald-800 via-emerald-950 to-slate-950 px-6 pb-6 pt-8 text-center text-white sm:px-8">
+            <div className="pointer-events-none absolute -left-8 -top-8 text-amber-300/70" aria-hidden="true">
+              <Sparkles className="h-24 w-24" />
+            </div>
+            <div className="pointer-events-none absolute -bottom-10 -right-7 text-emerald-300/40" aria-hidden="true">
+              <Sparkles className="h-32 w-32" />
+            </div>
+            <div className="relative mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-amber-300/15 ring-1 ring-amber-200/50">
+              <Trophy className="h-9 w-9 text-amber-300" aria-hidden="true" />
+            </div>
+            <DialogTitle className="relative text-3xl font-extrabold tracking-tight text-white">
+              {t('game.youWon')}
+            </DialogTitle>
+            <DialogDescription className="relative mt-2 text-emerald-100">
+              {t('game.victoryMessage')}
+            </DialogDescription>
+
+            <div className="relative my-5 rounded-2xl border border-white/15 bg-white/10 px-4 py-4">
+              <p data-testid="victory-time" className="text-4xl font-black tabular-nums text-amber-200">
+                {seconds} <span className="text-base font-semibold">{t('game.seconds')}</span>
+              </p>
+              <p className="mt-1 text-sm text-emerald-100">{t('game.solvedIn', { moves })}</p>
+              <p className="text-xs text-emerald-200/80">{t('game.timeLabel', { time: formatTime(seconds) })}</p>
+            </div>
+
+            <p className="relative mb-3 text-sm font-medium text-emerald-100">{t('game.sharePrompt')}</p>
+            <div className="relative flex flex-wrap justify-center gap-2">
+              <button
+                type="button"
+                onClick={handleShare}
+                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-amber-300 px-4 py-2.5 font-bold text-emerald-950 shadow-lg transition hover:bg-amber-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+              >
+                <Share2 className="h-4 w-4" aria-hidden="true" />
+                {t('game.shareResult')}
+              </button>
+              <button
+                type="button"
+                onClick={copyShareResult}
+                className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-white/25 bg-white/10 px-4 py-2.5 font-semibold text-white transition hover:bg-white/20 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+              >
+                <Copy className="h-4 w-4" aria-hidden="true" />
+                {t('game.copyResult')}
+              </button>
+            </div>
+
+            <div className="relative mt-3 flex justify-center gap-2">
+              <a
+                href={`https://wa.me/?text=${encodeURIComponent(shareText)}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label={t('game.shareWhatsApp')}
+                className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-[#25D366] px-3 py-2 text-sm font-bold text-slate-950 transition hover:brightness-110"
+              >
+                <MessageCircle className="h-4 w-4" aria-hidden="true" />
+                WhatsApp
+              </a>
+              <a
+                href={`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(shareUrl)}&quote=${encodeURIComponent(shareMessage)}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label={t('game.shareFacebook')}
+                className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-[#1877F2] px-3 py-2 text-sm font-bold text-white transition hover:brightness-110"
+              >
+                <span aria-hidden="true" className="text-base font-black">f</span>
+                Facebook
+              </a>
+              <a
+                href={`https://twitter.com/intent/tweet?text=${encodeURIComponent(shareMessage)}&url=${encodeURIComponent(shareUrl)}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label={t('game.shareX')}
+                className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-slate-950 px-3 py-2 text-sm font-bold text-white ring-1 ring-white/20 transition hover:bg-slate-800"
+              >
+                <span aria-hidden="true" className="text-sm font-bold">𝕏</span>
+                X
+              </a>
+            </div>
+
+            {shareStatus && (
+              <p role="status" className={`relative mt-3 text-sm ${shareStatus === 'copied' ? 'text-emerald-200' : 'text-rose-200'}`}>
+                {t(`game.${shareStatus}`)}
+              </p>
+            )}
+
+            <button
+              type="button"
+              onClick={() => newGame()}
+              className="relative mt-5 w-full rounded-xl bg-white px-5 py-3 font-bold text-emerald-950 transition hover:bg-emerald-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+            >
+              {t('game.playAgain')}
+            </button>
+          </div>
+        </DialogContent>
+      </Dialog>
 
 <details className="mt-4 text-sm" style={{ color: 'var(--text-secondary)' }}>
 <summary className="cursor-pointer font-medium" style={{ color: 'var(--text-primary)' }}>{t('game.howToPlay')}</summary>

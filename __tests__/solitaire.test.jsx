@@ -15,6 +15,7 @@ describe('Solitaire Game - Tests', () => {
   describe('Lógica del juego (solitaire.js)', () => {
     it('guarda y restaura un snapshot previo del juego para deshacer', () => {
       const initialGame = solitaire.deal();
+      initialGame.redealsUsed = 1;
       const initialSnapshot = solitaire.createGameSnapshot(initialGame, 3, 45, false, null);
 
       const mutatedState = {
@@ -26,6 +27,7 @@ describe('Solitaire Game - Tests', () => {
       };
       mutatedState.game.stock = [];
       mutatedState.game.waste = [{ suit: 'hearts', rank: 1, faceUp: true, id: 'h-1' }];
+      mutatedState.game.redealsUsed = 0;
 
       const restored = solitaire.restoreGameSnapshot(mutatedState, initialSnapshot);
 
@@ -34,6 +36,7 @@ describe('Solitaire Game - Tests', () => {
       expect(restored.moves).toBe(3);
       expect(restored.seconds).toBe(45);
       expect(restored.won).toBe(false);
+      expect(restored.game.redealsUsed).toBe(1);
       expect(restored.selection).toBeNull();
     });
     it('crea un mazo de 52 cartas', () => {
@@ -61,8 +64,56 @@ describe('Solitaire Game - Tests', () => {
       expect(game.stock).toBeDefined();
       expect(game.waste).toBeDefined();
       expect(game.foundations).toHaveLength(4);
+      expect(game.redealsUsed).toBe(0);
       expect(game.tableau[0]).toHaveLength(1);
       expect(game.tableau[6]).toHaveLength(7);
+    });
+
+    it('roba hasta tres cartas y deja disponible la última robada', () => {
+      const cards = ['a', 'b', 'c', 'd'].map((id) => ({ id, faceUp: false }));
+      const game = { stock: cards, waste: [], redealsUsed: 0 };
+
+      const result = solitaire.drawFromStock(game, 3);
+
+      expect(result.stock.map((card) => card.id)).toEqual(['a']);
+      expect(result.waste.map((card) => card.id)).toEqual(['d', 'c', 'b']);
+      expect(result.waste.every((card) => card.faceUp)).toBe(true);
+    });
+
+    it('permite robar una carta por clic', () => {
+      const game = {
+        stock: [{ id: 'a', faceUp: false }, { id: 'b', faceUp: false }],
+        waste: [],
+        redealsUsed: 0,
+      };
+
+      const result = solitaire.drawFromStock(game, 1);
+
+      expect(result.stock.map((card) => card.id)).toEqual(['a']);
+      expect(result.waste.map((card) => card.id)).toEqual(['b']);
+    });
+
+    it('recicla el mazo una vez y bloquea el siguiente reciclaje', () => {
+      const cards = [{ id: 'a', faceUp: true }, { id: 'b', faceUp: true }];
+      const game = { stock: [], waste: cards, redealsUsed: 0 };
+
+      const recycled = solitaire.drawFromStock(game, 3, 1);
+      expect(recycled.stock.map((card) => card.id)).toEqual(['b', 'a']);
+      expect(recycled.stock.every((card) => !card.faceUp)).toBe(true);
+      expect(recycled.redealsUsed).toBe(1);
+
+      const exhausted = { ...recycled, stock: [], waste: cards };
+      expect(solitaire.drawFromStock(exhausted, 3, 1)).toBe(exhausted);
+    });
+
+    it('permite reciclar varias veces cuando no hay límite', () => {
+      const game = {
+        stock: [],
+        waste: [{ id: 'a', faceUp: true }],
+        redealsUsed: 1,
+      };
+
+      expect(solitaire.drawFromStock(game, 1).redealsUsed).toBe(2);
     });
 
     it('valida colocación en tableau correctamente', () => {

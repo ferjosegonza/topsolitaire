@@ -38,7 +38,36 @@ export function deal() {
     }
   }
   const stock = deck.slice(idx).map((c) => ({ ...c, faceUp: false }));
-  return { tableau, stock, waste: [], foundations: [[], [], [], []] };
+  return { tableau, stock, waste: [], foundations: [[], [], [], []], redealsUsed: 0 };
+}
+
+export function drawFromStock(game, drawCount = 1, maxRedeals = null) {
+  if (game.stock.length === 0) {
+    const redealsUsed = game.redealsUsed ?? 0;
+    if (
+      game.waste.length === 0 ||
+      (maxRedeals !== null && redealsUsed >= maxRedeals)
+    ) {
+      return game;
+    }
+
+    return {
+      ...game,
+      stock: [...game.waste].reverse().map((card) => ({ ...card, faceUp: false })),
+      waste: [],
+      redealsUsed: redealsUsed + 1,
+    };
+  }
+
+  const stock = [...game.stock];
+  const waste = [...game.waste];
+  const cardsToDraw = Math.min(Math.max(1, Math.floor(drawCount)), stock.length);
+  for (let index = 0; index < cardsToDraw; index++) {
+    const card = stock.pop();
+    waste.push({ ...card, faceUp: true });
+  }
+
+  return { ...game, stock, waste };
 }
 
 // Can the given card start a valid sequence on top of this tableau column?

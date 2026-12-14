@@ -119,6 +119,20 @@ describe('Efectos Visuales - Tests', () => {
   });
 
   describe('Efecto de reparto', () => {
+    it('cambiar la dificultad inicia una partida con las nuevas reglas seleccionadas', () => {
+      render(<SolitaireGame />);
+
+      const difficulty = screen.getByRole('combobox', { name: 'Difficulty' });
+      fireEvent.change(difficulty, { target: { value: 'normal' } });
+
+      expect(difficulty.value).toBe('normal');
+      expect(screen.getByText('Draw 3 cards · unlimited redeals')).toBeDefined();
+
+      fireEvent.change(difficulty, { target: { value: 'hard' } });
+      expect(difficulty.value).toBe('hard');
+      expect(screen.getByText('Draw 3 cards · 1 redeal(s) left')).toBeDefined();
+    });
+
 it('el botón New Game activa el efecto de reparto', async () => {
       render(<SolitaireGame />);
       const newGameBtn = screen.getByText(/New Game/i).closest('button');
@@ -274,6 +288,46 @@ it('el botón "Play Again" en el overlay de victoria reinicia el juego', async (
         });
         
         // El mock ya fue restaurado
+    });
+
+    it('muestra la duración exacta y enlaces para compartir el resultado', async () => {
+      const mockIsWon = vi.spyOn(solitaire, 'isWon').mockReturnValue(true);
+
+      render(<SolitaireGame />);
+
+      await waitFor(() => {
+        expect(screen.getByText(/You Won!/i)).toBeDefined();
+      });
+
+      expect(screen.getByTestId('victory-time').textContent).toContain('0 seconds');
+      expect(screen.getByRole('link', { name: 'Share on WhatsApp' }).href).toContain('https://wa.me/?text=');
+      expect(screen.getByRole('link', { name: 'Share on Facebook' }).href).toContain('facebook.com/sharer/sharer.php');
+      expect(screen.getByRole('link', { name: 'Share on X' }).href).toContain('twitter.com/intent/tweet');
+
+      mockIsWon.mockRestore();
+    });
+
+    it('usa la función nativa para compartir cuando está disponible', async () => {
+      const mockIsWon = vi.spyOn(solitaire, 'isWon').mockReturnValue(true);
+      const originalShare = Object.getOwnPropertyDescriptor(navigator, 'share');
+      const mockShare = vi.fn().mockResolvedValue(undefined);
+      Object.defineProperty(navigator, 'share', { configurable: true, value: mockShare });
+
+      render(<SolitaireGame />);
+      await waitFor(() => expect(screen.getByText(/You Won!/i)).toBeDefined());
+
+      fireEvent.click(screen.getByRole('button', { name: 'Share result' }));
+
+      await waitFor(() => {
+        expect(mockShare).toHaveBeenCalledWith(expect.objectContaining({
+          title: 'I won at TopSolitaire!',
+          url: window.location.href,
+        }));
+      });
+
+      if (originalShare) Object.defineProperty(navigator, 'share', originalShare);
+      else delete navigator.share;
+      mockIsWon.mockRestore();
     });
   });
 

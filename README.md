@@ -112,6 +112,8 @@ The app is intentionally designed as a public solitaire experience with no login
 ## Features
 
 - **Sound System**: Card flip, place, deal, and win sounds with mute/unmute toggle
+- **Victory Celebration**: Fireworks, a success modal with the exact completion time, and one-click sharing for social networks
+- **Difficulty Levels**: Choose one-card draws with unlimited redeals, three-card draws with unlimited redeals, or three-card draws with one redeal
 - **Visual Effects**: Smooth animations for card movements (flip, land, deal, victory confetti)
 - **3 Visual Themes**: Toggle between **Rainy Mode** (default, calm blues and mist), **Dark Mode** (emerald/forest), and **Light Mode** (clean, bright). Persisted in localStorage.
 - **Responsive**: Works on desktop, tablet, and mobile devices
