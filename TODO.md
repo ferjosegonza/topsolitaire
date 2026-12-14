@@ -139,6 +139,7 @@
 ---
 
 ## 🔵 PENDIENTE (Fase SEO, Arquitectura & Internacionalización)
+- [ ] quiero que trabajes con el proyecto topsolitaire, y agregues la siguiente funcionalidad: al finalizar la partida, mostrar en un modal atractivo unos fuegos artificiales con un mensaje de éxito, mostrando también cuantos segundos se tardó y permitir compartir el resultado en las redes sociales, eso le permite al usuario jactarse y al mismo tiempo publicita mi sitio web. Construir una experiencia donde compartir sea natural, fácil y rápido, en 1 o 2 clicks.
 
 ### P7: Text-to-HTML Ratio — Investigación
 - [ ] Analizar si realmente es problema SEO en este proyecto (es una SPA + juego, no solo blog)
